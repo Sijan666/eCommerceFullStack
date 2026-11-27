@@ -8,6 +8,9 @@ const ownerCategoryPromise = require('../utils/ownerCategoryPromise')
 const createCategory = async (req,res) => {
     try {
         let {name,owner} = req.body;
+        if (!owner && req.user) {
+            owner = req.user._id;
+        }
 
         if (!name) {
             return res.status(400).json({ 
@@ -58,13 +61,20 @@ const createCategory = async (req,res) => {
 
 // all categories
 const allCategories = async (req,res) => {
-    // let categories = await Categories.find({}).populate('owner','-password')
-    let categories = await Categories.find({}).populate('owner')
-    return res.status(200).json({
-        success : true,
-        message : "All categories",
-        data : categories
-    })
+    try {
+        let categories = await Categories.find({}).populate('owner')
+        return res.status(200).json({
+            success : true,
+            message : "All categories",
+            data : categories
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 // create sub category
