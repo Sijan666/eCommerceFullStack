@@ -1,13 +1,23 @@
 const User = require('../models/userSchema')
+const Categories = require('../models/categorySchema')
+const Category = Categories
 
 // all users
 const alluserController = async (req,res) => {
-    let users = await User.find({}).select('-password')
-    res.status(200).json({
-        success : true,
-        message : `${users.length} users found`,
-        data : users
-    })
+    try {
+        let users = await User.find({}).select('-password')
+        return res.status(200).json({
+            success : true,
+            message : `${users.length} users found`,
+            data : users
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 
@@ -42,51 +52,93 @@ const deleteUserController = async (req, res) => {
 
 // single user
 const singleUserController = async (req,res) => {
-    let {id} = req.params
+    try {
+        let {id} = req.params
 
-    let data = await User.findById({_id:id}).select('-password')
-    res.status(200).json({
-        success : true,
-        message : `User information`,
-        data : data
-    })
+        let data = await User.findById({_id:id}).select('-password')
+        if (!data) {
+            return res.status(404).json({
+                success: false,
+                message: "user not found"
+            })
+        }
+        return res.status(200).json({
+            success : true,
+            message : `User information`,
+            data : data
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 
 // active user
 const activeUserController = async (req,res) => {
-
-    let data = await User.find({status : 'active'})
-    res.status(200).json({
-        success : true,
-        message : `Active user information`,
-        data : data
-    })
+    try {
+        let data = await User.find({status : 'active'})
+        return res.status(200).json({
+            success : true,
+            message : `Active user information`,
+            data : data
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 
 // deactive user
 const deactiveUserController = async (req,res) => {
-
-    let data = await User.find({status : 'deactive'})
-    res.status(200).json({
-        success : true,
-        message : `Deactive user information`,
-        data : data
-    })
+    try {
+        let data = await User.find({status : 'deactive'})
+        return res.status(200).json({
+            success : true,
+            message : `Deactive user information`,
+            data : data
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 
 // update user by admin
 const updateUserController = async (req,res) => {
-    
-    let {id} = req.params
+    try {
+        let {id} = req.params
 
-    await User.findByIdAndUpdate({_id:id},req.body,{new:true})
-    res.status(200).json({
-        success : true,
-        message : "User updated successfully"
-    })
+        let updatedUser = await User.findByIdAndUpdate({_id:id},req.body,{new:true})
+        if (!updatedUser) {
+            return res.status(404).json({
+                success: false,
+                message: "user not found"
+            })
+        }
+        return res.status(200).json({
+            success : true,
+            message : "User updated successfully",
+            data : updatedUser
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "server error",
+            error: error.message
+        })
+    }
 }
 
 
