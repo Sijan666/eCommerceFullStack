@@ -2,32 +2,26 @@ const Categories = require('../models/categorySchema')
 const SubCategory = require('../models/subCategorySchema')
 
 const ownerCategoryPromise = async (id) => {
-    const categories = await Categories.find({ owner: id }).populate('owner').lean()
-    
-    const ownerCategoryPromise = new Promise((resolved, rejected) => {
-        try {
-            let data = []
+    try {
+        const categories = await Categories.find({ owner: id }).populate('owner').lean()
+        if (!categories || categories.length == 0) {
+            return []
+        }
+
+        const data = await Promise.all(
             categories.map(async (item) => {
                 const subcategories = await SubCategory.find({ parentCategory: item._id })
-
-                const categoryWithSubcategories = { 
-                    ...item, 
-                    subCategory: subcategories 
-                }
-
-                data.push(categoryWithSubcategories)
-
-                if (data.length == categories.length) {
-                    resolved(data)
+                return {
+                    ...item,
+                    subCategory: subcategories
                 }
             })
-        } catch (error) {
-            rejected(error)
-        }
-    })
-    return ownerCategoryPromise
-        .then(data => data)
-        .catch(error => { console.log(error) })
+        )
+        return data
+    } catch (error) {
+        console.log("ownerCategoryPromise error:", error)
+        return []
+    }
 }
 
 module.exports = ownerCategoryPromise
