@@ -1,95 +1,66 @@
 const jwt = require("jsonwebtoken");
 
-// admin
-const adminMiddleware = async (req, res, next) => {
+// verify token helper
+const verifyToken = (req, res) => {
+    let authorizationToken = req.headers.authorization;
+
+    if (!authorizationToken) {
+        res.status(401).json({
+            success: false,
+            message: "token is missing",
+        });
+        return null;
+    }
+
+    let token = authorizationToken.split(" ")[1];
+
     try {
-        let authorizationToken = req.headers.authorization;
-
-        if (!authorizationToken) {
-            return res.status(401).json({
-                success: false,
-                message: "token is missing",
-            });
-        }
-
-        let token = authorizationToken.split(" ")[1];
         const decoded = jwt.verify(token, process.env.JWT_SECRET_ACCESS);
-
-        if (decoded.role !== "admin") {
-            return res.status(401).json({
-                success: false,
-                message: "you are not authorized",
-            });
-        }
-        next();
+        req.user = decoded;
+        return decoded;
     } catch (error) {
-        return res.status(401).json({
+        res.status(401).json({
             success: false,
             message: "invalid or expired token",
         });
+        return null;
     }
+};
+
+// admin
+const adminMiddleware = async (req, res, next) => {
+    let decoded = verifyToken(req, res);
+    if (!decoded) return;
+
+    if (decoded.role !== "admin") {
+        return res.status(401).json({
+            success: false,
+            message: "you are not authorized",
+        });
+    }
+    next();
 };
 
 // vendor
 let vendorMiddleware = async (req, res, next) => {
-    try {
-        let authorizationToken = req.headers.authorization;
+    let decoded = verifyToken(req, res);
+    if (!decoded) return;
 
-        if (!authorizationToken) {
-            return res.status(401).json({
-                success: false,
-                message: "token is missing",
-            });
-        }
-
-        let token = authorizationToken.split(" ")[1];
-        const decoded = jwt.verify(token, process.env.JWT_SECRET_ACCESS);
-
-        if (decoded.role !== "vendor" && decoded.role !== "admin") {
-            return res.status(401).json({
-                success: false,
-                message: "you are not authorized",
-            });
-        }
-        
-        next();
-    } catch (error) {
+    if (decoded.role !== "vendor" && decoded.role !== "admin") {
         return res.status(401).json({
             success: false,
-            message: "invalid or expired token",
+            message: "you are not authorized",
         });
     }
+    next();
 };
 
 // user
 let userMiddleware = async (req, res, next) => {
-    try {
-        let authorizationToken = req.headers.authorization;
+    let decoded = verifyToken(req, res);
+    if (!decoded) return;
 
-        if (!authorizationToken) {
-            return res.status(401).json({
-                success: false,
-                message: "token is missing",
-            });
-        }
-
-        let token = authorizationToken.split(" ")[1];
-        const decoded = jwt.verify(token, process.env.JWT_SECRET_ACCESS);
-
-        if (!decoded) {
-            return res.status(401).json({
-                success: false,
-                message: "you are not logged in",
-            });
-        }
-        
-        next();
-    } catch (error) {
-        return res.status(401).json({
-            success: false,
-            message: "invalid or expired token",
-        });
-    }
+    next();
 };
 
-module.exports = { adminMiddleware , vendorMiddleware , userMiddleware};
+module.exports = { adminMiddleware, vendorMiddleware, userMiddleware };
