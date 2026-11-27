@@ -1,6 +1,7 @@
 const express = require("express")
 const { createCategory, createsubCategory } = require("../controllers/vendorController")
 const { createproduct, allproducts, categoryWiseProducts, ownerWiseProducts, subCategoryWiseProducts, deleteProduct, bulkProductUpload, updateProduct } = require("../controllers/productController")
+const { vendorMiddleware } = require("../middlewares/roleMiddleware")
 const router = express.Router()
 const upload = require('../utils/storage');
 
@@ -32,7 +33,7 @@ const upload = require('../utils/storage');
 -       201:
 -         description: Category created successfully
  */
-router.post("/createcategory", createCategory)
+router.post("/createcategory", vendorMiddleware, createCategory)
 
 /**
 - @swagger
@@ -56,7 +57,7 @@ router.post("/createcategory", createCategory)
 -       201:
 -         description: Subcategory created successfully
  */
-router.post("/createsubcategory", createsubCategory)
+router.post("/createsubcategory", vendorMiddleware, createsubCategory)
 
 
 
@@ -94,8 +95,18 @@ router.post("/createsubcategory", createsubCategory)
 -         description: Product created successfully
  */
 // attach multer middleware for product images
-router.post("/createproduct", upload.array("image", 5), createproduct);
+router.post("/createproduct", vendorMiddleware, upload.array("image", 5), createproduct);
 
+/**
+- @swagger
+- /api/v1/vendor/allproducts:
+-   get:
+-     summary: Get all products for vendor view
+-     tags: [Product]
+-     responses:
+-       200:
+-         description: All products fetched successfully
+ */
 // get all products for vendor view
 router.get('/allproducts', allproducts)
 
@@ -116,7 +127,7 @@ router.get('/allproducts', allproducts)
 -       200:
 -         description: Product deleted successfully
  */
-router.delete('/product/delete/:id', deleteProduct);
+router.delete('/product/delete/:id', vendorMiddleware, deleteProduct);
 
 /**
 - @swagger
@@ -193,7 +204,7 @@ router.get('/product/owner/:id', ownerWiseProducts)
 -       200:
 -         description: Bulk upload successful
  */
-router.post('/bulk/productupload', upload.single('file'), bulkProductUpload)
+router.post('/bulk/productupload', vendorMiddleware, upload.single('file'), bulkProductUpload)
 
 /**
 - @swagger
@@ -228,7 +239,7 @@ router.post('/bulk/productupload', upload.single('file'), bulkProductUpload)
 -       200:
 -         description: Product updated successfully
  */
-router.post("/updateproduct/:id", upload.array("photo"), updateProduct);
+router.post("/updateproduct/:id", vendorMiddleware, upload.array("photo"), updateProduct);
 
 
 module.exports = router
