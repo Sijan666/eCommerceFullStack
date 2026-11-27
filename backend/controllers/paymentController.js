@@ -2,12 +2,12 @@ const axios = require('axios')
 let Cart = require('../models/cartSchema')
 let Coupon = require('../models/couponSchema')
 let Order = require('../models/orderSchema')
+let makePaymentPayload = require('../utils/paymentPayload')
 
 // create payment
 const paymentController = async (req, res) => {
     try {
-
-        let { desc, cus_name, cus_email, cus_add1, cus_add2, cus_city, cus_state, cus_postcode, cus_phone, owner, coupon } = req.body
+        let { desc, cus_name, cus_email, cus_add1, cus_add2, cus_city, cus_state, cus_postcode, cus_phone, coupon } = req.body
 
         if (!desc || !cus_name || !cus_email || !cus_add1 || !cus_city || !cus_state || !cus_postcode || !cus_phone || !owner) {
             return res.status(400).json({
@@ -18,7 +18,7 @@ const paymentController = async (req, res) => {
 
         let findCart = await Cart.find({ owner }).populate('productId').lean()
 
-        if (!findCart) {
+        if (!findCart || findCart.length == 0) {
             return res.status(400).json({
                 success: false,
                 message: "Cart is empty"
@@ -30,17 +30,14 @@ const paymentController = async (req, res) => {
         // calculate total after product discount
         findCart.map((item) => {
             if (!item.productId) return
-
-            if (item.productId.discountType == "percent") {
-                let discountAmount = (item.productId.price * item.productId.discountPrice) / 100
-                let afterDiscount = (item.productId.price - discountAmount) * item.quantity
-                total += afterDiscount
-            } else if (item.productId.discountType == "fixed") {
-                let afterDiscount = (item.productId.price - item.productId.discountPrice) * item.quantity
-                total += afterDiscount
-            } else {
-                total += item.productId.price * item.quantity
+            let { price, discountPrice, discountType } = item.productId
+            let unitPrice = price
+            if (discountType == "percent") {
+                unitPrice = price - (price * discountPrice) / 100
+            } else if (discountType == "fixed") {
+                unitPrice = price - discountPrice
             }
+            total += unitPrice * item.quantity
         })
 
         // apply coupon if provided
@@ -69,30 +66,21 @@ const paymentController = async (req, res) => {
             }
         }
 
-        console.log(total);
         let tran_id = `eco_${Date.now()}`
 
-        const payload = {
-            store_id: "aamarpaytest",
-            tran_id: tran_id,
-            success_url: "http://www.merchantdomain.com/successpage.html",
-            fail_url: "http://www.merchantdomain.com/failedpage.html",
-            cancel_url: "http://www.merchantdomain.com/cancelpage.html",
-            amount: total.toFixed(2),
-            currency: "BDT",
-            signature_key: "dbb74894e82415a2f7ff0ec3a97e4183",
-            desc: desc || "Merchant Registration Payment",
-            cus_name: cus_name || "Name",
-            cus_email: cus_email || "payer@merchantcusomter.com",
-            cus_add1: cus_add1 || "House B-158 Road 22",
-            cus_add2: cus_add2 || "Mohakhali DOHS",
-            cus_city: cus_city || "Dhaka",
-            cus_state: cus_state || "Dhaka",
-            cus_postcode: cus_postcode || "1206",
-            cus_country: "Bangladesh",
-            cus_phone: cus_phone || "+8801704",
-            type: "json",
-        };
+        const payload = makePaymentPayload({
+            tran_id,
+            total,
+            desc,
+            cus_name,
+            cus_email,
+            cus_add1,
+            cus_add2,
+            cus_city,
+            cus_state,
+            cus_postcode,
+            cus_phone
+        });
 
         const response = await fetch("https://sandbox.aamarpay.com/jsonpost.php", {
             method: "POST",
@@ -147,7 +135,8 @@ const paymentController = async (req, res) => {
 // verify payment
 const paymentVerifyController = async (req, res) => {
     try {
-        let { tran_id, owner } = req.params
+        let { tran_id } = req.params
+        let owner = req.params.owner || (req.user ? req.user._id : null)
 
         if (!tran_id || !owner) {
             return res.status(400).json({
@@ -156,9 +145,12 @@ const paymentVerifyController = async (req, res) => {
             })
         }
 
+        let store_id = process.env.AAMARPAY_STORE_ID || "aamarpaytest"
+        let signature_key = process.env.AAMARPAY_SIGNATURE_KEY || "dbb74894e82415a2f7ff0ec3a97e4183"
+
         // check transaction status
         const response = await axios.get(
-            `https://sandbox.aamarpay.com/api/v1/trxcheck/request.php?request_id=${tran_id}&store_id=aamarpaytest&signature_key=dbb74894e82415a2f7ff0ec3a97e4183&type=json`,
+            `https://sandbox.aamarpay.com/api/v1/trxcheck/request.php?request_id=${tran_id}&store_id=${store_id}&signature_key=${signature_key}&type=json`,
             {
                 headers: {
                     "Content-Type": "application/json",
