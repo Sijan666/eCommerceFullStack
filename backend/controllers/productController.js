@@ -54,6 +54,9 @@ const bulkProductUpload = async (req, res) => {
 const createproduct = async (req,res) => {
     try {
         let {title,description,shortDescription,price,discountPrice,discountType,discountDate,category,subCategory,isMain,owner,stock} = req.body
+        if (!owner && req.user) {
+            owner = req.user._id;
+        }
         
         if (!title || !description || !shortDescription || !price || discountPrice === undefined || discountPrice === "" || !category || !subCategory) {
             return res.status(400).json({
@@ -412,18 +415,23 @@ const updateProduct = async (req, res) => {
 
         existingProduct.images = images;
 
-        await Product.findByIdAndUpdate(id, req.body, { new: true });
+        Object.assign(existingProduct, req.body);
+        existingProduct.images = images;
 
-        if (req.body.isMain) {
+        if (req.body.isMain !== undefined) {
             existingProduct.images.map((item) => {
                 item.isMain = false;
             });
-            existingProduct.images[req.body.isMain].isMain = true;
+            if (existingProduct.images[req.body.isMain]) {
+                existingProduct.images[req.body.isMain].isMain = true;
+            }
         }
 
-        if (req.body.deleteImage) {
-            existingProduct.images[0].isMain = true;
+        if (req.body.deleteImage !== undefined) {
             existingProduct.images.splice(req.body.deleteImage, 1);
+            if (existingProduct.images.length > 0 && !existingProduct.images.some(img => img.isMain)) {
+                existingProduct.images[0].isMain = true;
+            }
         }
 
         await existingProduct.save();
