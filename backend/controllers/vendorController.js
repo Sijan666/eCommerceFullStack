@@ -8,9 +8,6 @@ const ownerCategoryPromise = require('../utils/ownerCategoryPromise')
 const createCategory = async (req,res) => {
     try {
         let {name,owner} = req.body;
-        if (!owner && req.user) {
-            owner = req.user._id;
-        }
 
         if (!name) {
             return res.status(400).json({ 
