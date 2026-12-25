@@ -1,10 +1,12 @@
 const express = require("express")
 const { updateprofileController } = require("../controllers/userController")
-const { getSingleProduct, allproducts } = require("../controllers/productController")
+const { getSingleProduct, allproducts, ratingController, updateReviewController } = require("../controllers/productController")
 const { ownerwisecategory, categorywisesubcategory, allsubCategories, allCategories } = require("../controllers/vendorController")
 const { createCart, increDecre, getCart } = require("../controllers/cartController")
-const { paymentController, paymentVerifyController } = require("../controllers/paymentController")
+const { paymentController, paymentVerifyController, reOrderController, retryPaymentController } = require("../controllers/paymentController")
+const { addToWishlistController, removeFromWishlistController, getWishlistController } = require("../controllers/wishlistController")
 const { userMiddleware } = require("../middlewares/roleMiddleware")
+const upload = require("../utils/storage")
 const router = express.Router()
 
 /**
@@ -255,5 +257,212 @@ router.post('/payment' , userMiddleware, paymentController)
  *         description: payment verification result
  */
 router.get('/payment/verify/:tran_id/:owner', paymentVerifyController)
+
+/**
+ * @swagger
+ * /api/v1/user/reorder:
+ *   post:
+ *     summary: reorder a previous order
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               orderId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: reorder processed
+ *       400:
+ *         description: invalid data
+ *       404:
+ *         description: order not found
+ */
+router.post('/reorder', userMiddleware, reOrderController)
+
+/**
+ * @swagger
+ * /api/v1/user/rating:
+ *   post:
+ *     summary: submit a product rating/review
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               productId:
+ *                 type: string
+ *               rating:
+ *                 type: number
+ *               comment:
+ *                 type: string
+ *               image:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: binary
+ *     responses:
+ *       201:
+ *         description: review submitted
+ *       400:
+ *         description: not eligible or invalid rating
+ *       404:
+ *         description: product not found
+ */
+router.post('/rating', userMiddleware, upload.array("image"), ratingController)
+
+/**
+ * @swagger
+ * /api/v1/user/rating/{id}:
+ *   patch:
+ *     summary: update a review
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               rating:
+ *                 type: number
+ *               comment:
+ *                 type: string
+ *               deleteImage:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 description: Single value or array of image indices/filenames to delete
+ *               image:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: binary
+ *     responses:
+ *       200:
+ *         description: review updated
+ *       400:
+ *         description: invalid rating
+ *       403:
+ *         description: not authorized
+ *       404:
+ *         description: review not found
+ */
+router.patch('/rating/:id', userMiddleware, upload.array("image"), updateReviewController)
+
+/**
+ * @swagger
+ * /api/v1/user/retry-payment/{orderId}:
+ *   post:
+ *     summary: retry payment for a failed or pending order
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: orderId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               desc:
+ *                 type: string
+ *               cus_name:
+ *                 type: string
+ *               cus_email:
+ *                 type: string
+ *               cus_add1:
+ *                 type: string
+ *               cus_add2:
+ *                 type: string
+ *               cus_city:
+ *                 type: string
+ *               cus_state:
+ *                 type: string
+ *               cus_postcode:
+ *                 type: string
+ *               cus_phone:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: payment retry initiated
+ *       400:
+ *         description: order cannot be retried
+ *       403:
+ *         description: not authorized
+ *       404:
+ *         description: order not found
+ */
+router.post('/retry-payment/:orderId', userMiddleware, retryPaymentController)
+
+/**
+ * @swagger
+ * /api/v1/user/wishlist:
+ *   post:
+ *     summary: add product to wishlist
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               productId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: product added to wishlist
+ *       400:
+ *         description: product id missing
+ *       404:
+ *         description: product not found
+ *   get:
+ *     summary: get user wishlist
+ *     tags: [User]
+ *     responses:
+ *       200:
+ *         description: wishlist fetched successfully
+ */
+router.post('/wishlist', userMiddleware, addToWishlistController)
+router.get('/wishlist', userMiddleware, getWishlistController)
+
+/**
+ * @swagger
+ * /api/v1/user/wishlist/{productId}:
+ *   delete:
+ *     summary: remove product from wishlist
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: productId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: product removed from wishlist
+ *       400:
+ *         description: product id missing
+ *       404:
+ *         description: wishlist not found
+ */
+router.delete('/wishlist/:productId', userMiddleware, removeFromWishlistController)
 
 module.exports = router
