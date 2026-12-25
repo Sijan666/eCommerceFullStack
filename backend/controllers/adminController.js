@@ -1,5 +1,7 @@
 const User = require('../models/userSchema')
 const Categories = require('../models/categorySchema')
+const Product = require('../models/productSchema')
+const Cart = require('../models/cartSchema')
 const Category = Categories
 
 // all users
@@ -25,15 +27,32 @@ const alluserController = async (req,res) => {
 const deleteUserController = async (req, res) => {
     try {
         const { id } = req.params;
-        
-        const deletedUser = await User.findByIdAndDelete(id);
 
-        if (!deletedUser) {
+        const existingUser = await User.findById(id);
+
+        if (!existingUser) {
             return res.status(404).json({
                 success: false,
                 message: "user not found"
             });
         }
+
+        const products = await Product.find({ owner: id }).select('_id');
+
+        if (products.length > 0) {
+            const productIds = products.map((product) => product._id);
+
+            const existingInCart = await Cart.findOne({ productId: { $in: productIds } });
+
+            if (existingInCart) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Cannot delete vendor because their product is currently in a user's cart"
+                });
+            }
+        }
+
+        const deletedUser = await User.findByIdAndDelete(id);
 
         return res.status(200).json({
             success: true,
@@ -44,7 +63,7 @@ const deleteUserController = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "server error",
-            error
+            error: error.message
         });
     }
 };
