@@ -2,12 +2,14 @@ const axios = require('axios')
 let Cart = require('../models/cartSchema')
 let Coupon = require('../models/couponSchema')
 let Order = require('../models/orderSchema')
+let Product = require('../models/productSchema')
 let makePaymentPayload = require('../utils/paymentPayload')
 
 // create payment
 const paymentController = async (req, res) => {
     try {
         let { desc, cus_name, cus_email, cus_add1, cus_add2, cus_city, cus_state, cus_postcode, cus_phone, coupon } = req.body
+        let owner = req.user ? req.user._id : req.body.owner
 
         if (!desc || !cus_name || !cus_email || !cus_add1 || !cus_city || !cus_state || !cus_postcode || !cus_phone || !owner) {
             return res.status(400).json({
@@ -197,4 +199,183 @@ const paymentVerifyController = async (req, res) => {
     }
 }
 
-module.exports = { paymentController, paymentVerifyController }
+// reorder
+const reOrderController = async (req, res) => {
+    try {
+        let { orderId } = req.body
+        let owner = req.user ? req.user._id : req.body.owner
+
+        if (!orderId || !owner) {
+            return res.status(400).json({
+                success: false,
+                message: "Order ID and owner are required"
+            })
+        }
+
+        let orderData = await Order.findOne({ _id: orderId, owner })
+
+        if (!orderData) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found"
+            })
+        }
+
+        let added = []
+        let skipped = []
+
+        for (const item of orderData.products) {
+            const productId = item.productId && item.productId._id ? item.productId._id : item.productId
+            const quantity = Number(item.quantity) || 1
+
+            const existingProduct = await Product.findOne({ _id: productId })
+
+            if (!existingProduct) {
+                skipped.push({
+                    productId,
+                    quantity,
+                    reason: "Product not found"
+                })
+                continue
+            }
+
+            const existingCart = await Cart.findOne({ productId, owner })
+            const currentQuantity = existingCart ? existingCart.quantity : 0
+
+            if (existingProduct.stock >= currentQuantity + quantity) {
+                if (existingCart) {
+                    existingCart.quantity = existingCart.quantity + quantity
+                    await existingCart.save()
+                } else {
+                    await new Cart({
+                        productId,
+                        quantity,
+                        owner
+                    }).save()
+                }
+
+                added.push({
+                    productId,
+                    quantity
+                })
+            } else {
+                skipped.push({
+                    productId,
+                    quantity,
+                    reason: "Insufficient stock"
+                })
+            }
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Reorder processed successfully",
+            added,
+            skipped
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: `server error: ${error.message}`
+        })
+    }
+}
+
+// retry payment
+const retryPaymentController = async (req, res) => {
+    try {
+        const { orderId } = req.params
+        const owner = req.user._id
+
+        if (!orderId) {
+            return res.status(400).json({
+                success: false,
+                message: "Order ID is required"
+            })
+        }
+
+        let order = await Order.findOne({ _id: orderId })
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found"
+            })
+        }
+
+        if (order.owner.toString() !== owner.toString()) {
+            return res.status(403).json({
+                success: false,
+                message: "You are not authorized to retry this payment"
+            })
+        }
+
+        if (order.status !== "failed" && order.status !== "pending") {
+            return res.status(400).json({
+                success: false,
+                message: "Only failed or pending orders can be retried"
+            })
+        }
+
+        let { desc, cus_name, cus_email, cus_add1, cus_add2, cus_city, cus_state, cus_postcode, cus_phone } = req.body
+        let tran_id = `eco_${Date.now()}`
+
+        const payload = makePaymentPayload({
+            tran_id,
+            total: order.amount,
+            desc: desc || order.desc,
+            cus_name,
+            cus_email: cus_email || (req.user ? req.user.email : ""),
+            cus_add1,
+            cus_add2,
+            cus_city,
+            cus_state,
+            cus_postcode,
+            cus_phone
+        });
+
+        const response = await fetch("https://sandbox.aamarpay.com/jsonpost.php", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`aamarPay HTTP ${response.status}: ${errorText}`);
+        }
+
+        const data = await response.json();
+
+        if (data.result !== "true" && !data.payment_url) {
+            return res.status(400).json({
+                success: false,
+                message: "Payment initiation rejected by gateway",
+                details: data,
+            });
+        }
+
+        order.tran_id = tran_id
+        order.status = "pending"
+        await order.save()
+
+        return res.status(200).json({
+            success: true,
+            message: "Payment retry initiated successfully",
+            payment_url: data.payment_url,
+            data,
+        });
+    } catch (error) {
+        console.error("aamarPay retry error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error while retrying payment",
+            error: error.message,
+        });
+    }
+}
+
+module.exports = { paymentController, paymentVerifyController, reOrderController, retryPaymentController }
