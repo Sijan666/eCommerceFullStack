@@ -282,4 +282,56 @@ const resetPasswordController = async (req, res) => {
 };
 
 
-module.exports = {registrationController,loginController,verifyController,forgetPasswordController,resetPasswordController};
+// resend verification email
+const resendVerificationController = async (req, res) => {
+  try {
+    const { email } = req.params;
+
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "email is missing"
+      });
+    }
+
+    const existingUser = await User.findOne({ email });
+
+    if (!existingUser) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found"
+      });
+    }
+
+    if (existingUser.isVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is already verified"
+      });
+    }
+
+    const token = jwt.sign({
+        _id: existingUser._id,
+        email: existingUser.email,
+        role: existingUser.role,
+      }, process.env.JWT_SECRET_ACCESS,
+      { expiresIn: "10m" }
+    );
+
+    await verificationEmail(email, token);
+
+    return res.status(200).json({
+      success: true,
+      message: "Verification email sent successfully"
+    });
+  } catch (error) {
+    console.error("Resend Verification Error: ", error);
+    return res.status(500).json({
+      success: false,
+      message: "server error"
+    });
+  }
+};
+
+
+module.exports = {registrationController,loginController,verifyController,forgetPasswordController,resetPasswordController,resendVerificationController};
