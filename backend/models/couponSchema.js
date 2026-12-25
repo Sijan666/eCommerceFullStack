@@ -24,7 +24,17 @@ const couponSchema = new Schema({
         type: String,
         enum: ['active', 'deactive'],
         default: 'active'
-    }
+    },
+    owner: {
+        type: Schema.Types.ObjectId,
+        ref: 'User'
+    },
+    redeemCustomers: [
+        {
+            type: Schema.Types.ObjectId,
+            ref: 'User'
+        }
+    ]
 }, { timestamps: true });
 
 module.exports = mongoose.model('Coupon', couponSchema);
