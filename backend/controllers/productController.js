@@ -1,7 +1,45 @@
 const Product = require('../models/productSchema')
 const Cart = require('../models/cartSchema')
+const Order = require('../models/orderSchema')
+const Review = require('../models/reviewSchema')
+const ExcelJS = require('exceljs')
 const {readSheet} = require('read-excel-file/node')
 const schema = require('../utils/bulkSchema');
+
+// remove selected images by index or filename (single value or array)
+const removeSelectedImages = (images, deleteImage) => {
+    const deleteValues = Array.isArray(deleteImage) ? deleteImage : [deleteImage];
+    const indexesToDelete = new Set();
+
+    deleteValues.forEach((value) => {
+        const stringValue = String(value).trim();
+        if (stringValue === "") return;
+
+        if (/^\d+$/.test(stringValue)) {
+            const index = Number(stringValue);
+            if (index >= 0 && index < images.length) {
+                indexesToDelete.add(index);
+            }
+            return;
+        }
+
+        images.forEach((image, index) => {
+            if (!image.url) return;
+            const fileName = image.url.split(/[\\/]/).pop();
+            if (image.url === stringValue || fileName === stringValue || image.url.endsWith(stringValue)) {
+                indexesToDelete.add(index);
+            }
+        });
+    });
+
+    Array.from(indexesToDelete)
+        .sort((a, b) => b - a)
+        .forEach((index) => {
+            images.splice(index, 1);
+        });
+
+    return images;
+}
 
 
 // upload bulk product
@@ -428,7 +466,7 @@ const updateProduct = async (req, res) => {
         }
 
         if (req.body.deleteImage !== undefined) {
-            existingProduct.images.splice(req.body.deleteImage, 1);
+            existingProduct.images = removeSelectedImages(existingProduct.images, req.body.deleteImage);
             if (existingProduct.images.length > 0 && !existingProduct.images.some(img => img.isMain)) {
                 existingProduct.images[0].isMain = true;
             }
@@ -483,4 +521,212 @@ const getSingleProduct = async (req,res) => {
 }
 
 
-module.exports = {createproduct , allproducts , deleteProduct ,categoryWiseProducts , subCategoryWiseProducts ,  ownerWiseProducts , bulkProductUpload , updateProduct , getSingleProduct}
+// rating
+const ratingController = async (req, res) => {
+    try {
+        const { productId, rating, comment } = req.body
+        const user = req.user ? req.user._id : req.body.user
+
+        if (!productId || rating === undefined || rating === "" || !user) {
+            return res.status(400).json({
+                success: false,
+                message: "Please fill all the fields"
+            })
+        }
+
+        const ratingValue = Number(rating)
+
+        if (Number.isNaN(ratingValue) || ratingValue < 1 || ratingValue > 5) {
+            return res.status(400).json({
+                success: false,
+                message: "Rating must be between 1 and 5"
+            })
+        }
+
+        const existingProduct = await Product.findOne({ _id: productId })
+
+        if (!existingProduct) {
+            return res.status(404).json({
+                success: false,
+                message: "Product not found"
+            })
+        }
+
+        const existingOrder = await Order.findOne({
+            owner: user,
+            status: "paid",
+            "products.productId._id": existingProduct._id
+        })
+
+        if (!existingOrder) {
+            return res.status(400).json({
+                success: false,
+                message: "You are not eligible to review this product"
+            })
+        }
+
+        let images = []
+
+        if (req.files) {
+            req.files.map((item) => {
+                images.push({
+                    url: item.path
+                })
+            })
+        }
+
+        const review = await new Review({
+            user,
+            product: productId,
+            rating: ratingValue,
+            comment,
+            images
+        }).save()
+
+        return res.status(201).json({
+            success: true,
+            message: "Review submitted successfully",
+            data: review
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: `Internal server error : ${error.message}`
+        })
+    }
+}
+
+
+// update review
+const updateReviewController = async (req, res) => {
+    try {
+        const { id } = req.params
+        const user = req.user._id
+        const { rating, comment } = req.body
+
+        const existingReview = await Review.findOne({ _id: id })
+
+        if (!existingReview) {
+            return res.status(404).json({
+                success: false,
+                message: "Review not found"
+            })
+        }
+
+        if (existingReview.user.toString() !== user.toString()) {
+            return res.status(403).json({
+                success: false,
+                message: "You are not authorized to update this review"
+            })
+        }
+
+        if (rating !== undefined && rating !== "") {
+            const ratingValue = Number(rating)
+
+            if (Number.isNaN(ratingValue) || ratingValue < 1 || ratingValue > 5) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Rating must be between 1 and 5"
+                })
+            }
+
+            existingReview.rating = ratingValue
+        }
+
+        if (comment !== undefined) {
+            existingReview.comment = comment
+        }
+
+        let images = [...existingReview.images]
+
+        if (req.files) {
+            req.files.map((item) => {
+                images.push({
+                    url: item.path
+                })
+            })
+        }
+
+        existingReview.images = images
+
+        if (req.body.deleteImage !== undefined) {
+            existingReview.images = removeSelectedImages(existingReview.images, req.body.deleteImage)
+        }
+
+        await existingReview.save()
+
+        return res.status(200).json({
+            success: true,
+            message: "Review updated successfully",
+            data: existingReview
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: `Internal server error : ${error.message}`
+        })
+    }
+}
+
+// export products as excel
+const exportProductsController = async (req, res) => {
+    try {
+        const products = await Product.find({}).populate(['category', 'subCategory', 'owner'])
+
+        const workbook = new ExcelJS.Workbook()
+        const worksheet = workbook.addWorksheet('Products')
+
+        worksheet.columns = [
+            { header: 'Title', key: 'title', width: 25 },
+            { header: 'Description', key: 'description', width: 35 },
+            { header: 'Short Description', key: 'shortDescription', width: 35 },
+            { header: 'Price', key: 'price', width: 12 },
+            { header: 'Discount Price', key: 'discountPrice', width: 15 },
+            { header: 'Discount Type', key: 'discountType', width: 15 },
+            { header: 'Stock', key: 'stock', width: 10 },
+            { header: 'Status', key: 'status', width: 12 },
+            { header: 'SKU', key: 'sku', width: 20 },
+            { header: 'Slug', key: 'slug', width: 25 },
+            { header: 'Category', key: 'category', width: 20 },
+            { header: 'Sub Category', key: 'subCategory', width: 20 },
+            { header: 'Owner', key: 'owner', width: 25 },
+            { header: 'Images', key: 'images', width: 40 }
+        ]
+
+        products.forEach((product) => {
+            worksheet.addRow({
+                title: product.title || '',
+                description: product.description || '',
+                shortDescription: product.shortDescription || '',
+                price: product.price || 0,
+                discountPrice: product.discountPrice || 0,
+                discountType: product.discountType || '',
+                stock: product.stock || 0,
+                status: product.status || '',
+                sku: product.sku || '',
+                slug: product.slug || '',
+                category: product.category ? product.category.name : '',
+                subCategory: product.subCategory ? product.subCategory.name : '',
+                owner: product.owner ? (product.owner.fullName || product.owner.email || '') : '',
+                images: product.images && product.images.length
+                    ? product.images.map((image) => image.url).join(', ')
+                    : ''
+            })
+        })
+
+        const buffer = await workbook.xlsx.writeBuffer()
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        res.setHeader('Content-Disposition', 'attachment; filename="products.xlsx"')
+
+        return res.send(buffer)
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: `Internal server error : ${error.message}`
+        })
+    }
+}
+
+
+module.exports = {createproduct , allproducts , deleteProduct ,categoryWiseProducts , subCategoryWiseProducts ,  ownerWiseProducts , bulkProductUpload , updateProduct , getSingleProduct , ratingController , updateReviewController , exportProductsController}
